@@ -1,77 +1,23 @@
 import logging
-from collections.abc import Iterable
 from pathlib import Path
 from typing import Annotated
 
-import tomlkit
 from cyclopts import App, Parameter
 from rich.logging import RichHandler
 
-from tomledit.navigate import add_value, del_key, get_mapping, set_or_add, set_value
+from .commands import apply_commands
+from .files import edit_toml, find_in_parents
+from .navigate import (
+    get_mapping,
+    parse_key,
+)
 
 app = App(help_format="markdown", usage="Usage: te [OPTIONS] ARGS")
 logger = logging.getLogger(__name__)
 
 
-def find_in_parents(name: str) -> Path:
-    path = Path().absolute()
-    while not (path / name).exists() and path.parents:
-        path = path.parent
-    file = path / name
-    if file.exists():
-        return file
-    else:
-        return Path(name)
-
-
-class edit_toml:
-    def __init__(self, filename: str | Path | None, backup: bool = False) -> None:
-        self.backup = backup
-        if filename is None:
-            file = find_in_parents("pyproject.toml")
-        elif not isinstance(filename, Path):
-            file = Path(filename)
-        else:
-            file = Path(filename)
-        self.file = file
-        if self.file.exists():
-            with self.file.open("rb") as f:
-                self.doc = tomlkit.load(f)
-        else:
-            self.doc = tomlkit.TOMLDocument()
-
-    def __enter__(self) -> tomlkit.TOMLDocument:
-        return self.doc
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        if self.backup and self.file.exists():
-            backup_file = self.file.with_suffix(self.file.suffix + "~")
-            if backup_file.exists():
-                backup_file.unlink()
-            self.file.rename(backup_file)
-            logger.info("Backup created at %s", backup_file)
-        with self.file.open("w", encoding="utf-8") as f:
-            tomlkit.dump(self.doc, f)
-
-
-def first[T](it: Iterable[T]) -> T:
-    return next(iter(it))
-
-
-def parse_key(src: str):
-    structure = tomlkit.parse(f"[{src}]")
-    keys = []
-    while structure:
-        key = first(structure)
-        value = structure[key]
-        if isinstance(value, dict):
-            structure = value
-        keys.append(key)
-    return keys
-
-
 @app.default()
-def main(  # noqa: PLR0912
+def main(
     *args: Annotated[str, Parameter(allow_leading_hyphen=True, required=True)],
     file: Annotated[Path | None, Parameter(["-f", "--file"])] = None,
     find: Annotated[str, Parameter(["-F", "--find"])] = "pyproject.toml",
@@ -112,14 +58,6 @@ def main(  # noqa: PLR0912
         handlers=[RichHandler(show_time=False)],
         format="%(message)s",
     )
-    mode_error = {
-        "=": "Cannot set {key} to {value}: {reason}",
-        "+": "Cannot append {value} to {key}: {reason}",
-        "++": "Cannot append {value} to {key}: {reason}",
-        "-": "Cannot remove {key}: {reason}",
-        "@": "Cannot set or append value {value} for key {key}: {reason}",
-    }
-    modes = mode_error.keys()
 
     if file is None:
         file = find_in_parents(find)
@@ -133,47 +71,4 @@ def main(  # noqa: PLR0912
             root = doc
             logger.info("Editing %s", file)
 
-        mode = "@"
-        commands = list(args)
-        while commands:
-            command = commands.pop(0)
-            if command in modes:
-                mode = command
-                continue
-
-            key = parse_key(command)
-            if mode == "-":
-                value = ""
-            elif mode == "++":
-                values = []
-                next_value = ""
-                while commands and (next_value := commands.pop(0)) not in modes:
-                    values.append(next_value)
-                for value in values:
-                    add_value(root, key, value)
-                if next_value in modes:
-                    commands.insert(0, next_value)
-            elif commands:
-                value = commands.pop(0)
-            else:
-                logger.error(
-                    mode_error[mode].format(
-                        key=command, value="(missing)", reason="no more arguments"
-                    )
-                )
-                break
-
-            try:
-                match mode:
-                    case "@":
-                        set_or_add(root, key, value)
-                    case "=":
-                        set_value(root, key, value)
-                    case "+":
-                        add_value(root, key, value)
-                    case "-":
-                        del_key(root, key)
-            except TypeError as e:
-                logger.error(
-                    mode_error[mode].format(key=command, value=value, reason=str(e))
-                )
+        apply_commands(root, args, mode="@")

@@ -1,6 +1,6 @@
 import logging
 import re
-from collections.abc import MutableMapping, Sequence
+from collections.abc import Iterable, MutableMapping, Sequence
 from typing import Any
 
 import tomlkit
@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 def format_key(key: Sequence[str]) -> str:
+    """Formats a sequence of strings into a dotted key representation."""
     return ".".join(
         part if re.match(r"^[A-Za-z0-9_-]+$", part) else f'"{part}"' for part in key
     )
@@ -76,7 +77,14 @@ def get_mapping(
 
 
 def set_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) -> None:
-    """Sets the value at the specified key in the root dictionary."""
+    """
+    Sets the value at the specified key in the root dictionary.
+
+    Args:
+        root: The mutable mapping relativ to which to evaluate the key
+        key: Key in already parsed form, i.e., a string per level.
+        value: The value to set, will be parsed as TOML if possible or interpeted as a string otherwise.
+    """
     mapping = get_mapping(root, key[:-1])
     if isinstance(mapping, MutableMapping):
         v = make_value(value)
@@ -141,3 +149,19 @@ def del_key(root: MutableMapping[str, Any], key: Sequence[str]) -> None:
         logger.info("Deleted %s = %s", format_key(key), old_value)
     else:
         raise NoMappingError(key[:-1], mapping)
+
+
+def first[T](it: Iterable[T]) -> T:
+    return next(iter(it))
+
+
+def parse_key(src: str):
+    structure = tomlkit.parse(f"[{src}]")
+    keys = []
+    while structure:
+        key = first(structure)
+        value = structure[key]
+        if isinstance(value, dict):
+            structure = value
+        keys.append(key)
+    return keys
