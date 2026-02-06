@@ -1,5 +1,8 @@
+"""Edit a TOML file."""
+
+from __future__ import annotations  # noqa: I001
+
 import logging
-from pathlib import Path
 from typing import Annotated
 
 from cyclopts import App, Parameter
@@ -11,6 +14,8 @@ from .navigate import (
     get_mapping,
     parse_key,
 )
+
+from pathlib import Path  # noqa: TC003
 
 app = App(help_format="markdown", usage="Usage: te [OPTIONS] ARGS")
 logger = logging.getLogger(__name__)
@@ -24,7 +29,7 @@ def main(
     prefix: Annotated[str | None, Parameter(["-p", "--prefix"])] = None,
     backup: Annotated[bool, Parameter(["-b", "--backup"])] = False,
     verbose: Annotated[bool, Parameter(["-v", "--verbose"])] = False,
-):
+) -> None:
     """
     Edit a TOML file, by default `pyproject.toml`.
 
@@ -52,6 +57,7 @@ def main(
         prefix: if present (e.g., tool.uv), all keys are below this prefix.
         backup: if true, create a backup of the TOML file before writing changes.
         verbose: report on the operations performed
+
     """
     logging.basicConfig(
         level=logging.INFO if verbose else logging.WARNING,

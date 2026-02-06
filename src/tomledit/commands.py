@@ -1,8 +1,14 @@
+"""Implements the edit commands."""
+
+from __future__ import annotations
+
 import logging
-from collections.abc import Iterable, MutableMapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .navigate import add_value, del_key, parse_key, set_or_add, set_value
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, MutableMapping
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +23,7 @@ modes = mode_error.keys()
 
 
 def apply_commands(  # noqa: PLR0912
-    root: MutableMapping[str, Any], args: Iterable[str], mode="@"
+    root: MutableMapping[str, Any], args: Iterable[str], mode: str = "@"
 ) -> None:
     """
     Apply a series of modifications to a TOML document or a dictionary-like object.
@@ -26,6 +32,7 @@ def apply_commands(  # noqa: PLR0912
         root: The root dictionary to modify. Keys are evaluated with respect to this root.
         args: Sequence of modification arguments. Each argument can be a mode switch, a key, or a value, depending on mode and position.
         mode: The mode to start with. Defaults to "@".
+
     """
     commands = list(args)
     value = ""
@@ -68,6 +75,6 @@ def apply_commands(  # noqa: PLR0912
                 case "-":
                     del_key(root, key)
         except TypeError as e:
-            logger.error(
+            logger.error(  # noqa: TRY400   we don't need exception details here
                 mode_error[mode].format(key=command, value=value, reason=str(e))
             )

@@ -1,6 +1,6 @@
 [project]
 name = "tomledit"
-version = "0.2.1"
+version = "0.2.2"
 description = "CLI TOML Manipulator"
 readme = "README.md"
 authors = [{ name = "Thorsten Vitt", email = "thorsten.vitt@uni-wuerzburg.de" }]
@@ -15,23 +15,59 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
-dev = ["ipython>=9.2.0", "pre-commit>=4.2.0", "pytest>=8.3.5", "ruff>=0.11.10"]
-
-[tool.ruff]
-fix = true
+dev = [
+    "ipython>=9.2.0",
+    "pytest>=8.3.5",
+]
 
 [tool.ruff.lint]
 select = [
-  "C4",
-  "LOG",
-  "G",
-  "PT",
-  "SIM",
-  "PTH",
-  "UP",
-  "PLC",
-  "PLR",
-  "FURB",
-  "RUF",
-  "I",
+  'A',     # flake8-builtins: Shadowing of built-in names
+  # 'FAST', # FastAPI
+  'ANN',   # flake8-annotations: Make sure functions are type-annotated
+  'ASYNC', # flake8-async
+  'S',     # flake8-bandit: Security relevant lints
+  'B',     # flake8-bugbear
+  'C4',    # flake8-comprehensions
+  'EXE',   # shebang checks
+  'FA',    # from __future__ import annotations
+  'ISC',   # implicit str concat
+  'ICN',   # import conventions
+  'LOG',   # logging
+  'PIE',   # misc. lints. TODO: do we want this?
+  'PYI',   # special rules for .pyi files
+  'PT',    # pytest style
+  'Q',     # quotes. TODO: do we want this or does formatting handle this?
+  'SIM',   # simplify rules
+  'SLOT',  # rules for __slots__
+  'TC',    # what imports are only needed for type checking
+  'PTH',   # use pathlib!
+  'I',     # isort
+  'NPY',   # numpy-specific rules
+  'PD',    # pandas-specific rules
+  'N',     # PEP8 naming
+  'E', 'W',# pycodestyle
+  'D',     # pydocstyle
+  'F',     # pyflakes
+  'PL',    # pylint
+  'UP',    # pyupgrade
+  'FURB',  # refurb
+  'RUF',    # Ruff-specific rules
+  'TRY',    # tryceratops: try-except antipatterns
 ]
+ignore = [
+  'RUF001', 'RUF002', 'RUF003',    # 'ambiguous characters'
+  'ANN003', # missing-type-kwargs. Maybe re-enable
+  'S101',   # assert – I know when and how to use it
+  'E501',
+  'PLR0913', # too many arguments
+  'D100',   # no docstring required for modules
+  'D105',   # no docstring required for magic methods
+  'D203',   # no blank line before class required
+  'D212',   # I want multi-line docstrings to start on the second line
+]
+future-annotations = true
+
+[tool.ruff.lint.per-file-ignores]
+"!src/**.py" = ["D"]
+"tests/**/*.py" = ["ANN"]

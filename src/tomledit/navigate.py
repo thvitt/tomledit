@@ -1,15 +1,20 @@
+from __future__ import annotations
+
 import logging
 import re
-from collections.abc import Iterable, MutableMapping, Sequence
-from typing import Any
+from collections.abc import MutableMapping
+from typing import TYPE_CHECKING, Any
 
 import tomlkit
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
 
 logger = logging.getLogger(__name__)
 
 
 def format_key(key: Sequence[str]) -> str:
-    """Formats a sequence of strings into a dotted key representation."""
+    """Format a sequence of strings into a dotted key representation."""
     return ".".join(
         part if re.match(r"^[A-Za-z0-9_-]+$", part) else f'"{part}"' for part in key
     )
@@ -21,7 +26,7 @@ class NoMappingError(TypeError):
     key: Sequence[str]
     value: Any
 
-    def __init__(self, key: Sequence[str], value: Any) -> None:
+    def __init__(self, key: Sequence[str], value: Any) -> None:  # noqa: ANN401, D107
         self.key = key
         self.value = value
         super().__init__(
@@ -30,18 +35,19 @@ class NoMappingError(TypeError):
 
 
 class IntermediateNoMappingError(NoMappingError):
-    """Raised when a NoMappingError occurs while navigating to the final key"""
+    """Raised when a NoMappingError occurs while navigating to the final key."""
 
 
-def make_value(value: Any) -> Any:
+def make_value(value: Any) -> Any:  # noqa: ANN401
     """
-    Converts a value to a TOML-compatible value.
+    Convert a value to a TOML-compatible value.
 
     Args:
         value (Any): The value to convert.
 
     Returns:
         Any: A TOML-compatible value.
+
     """
     try:
         return tomlkit.value(value)
@@ -53,7 +59,7 @@ def get_mapping(
     root: MutableMapping[str, Any], key: Sequence[str]
 ) -> MutableMapping[str, Any]:
     """
-    Returns the mapping at the specified key in the root dictionary.
+    Return the mapping at the specified key in the root dictionary.
 
     Args:
         root (MutableMapping[str, Any]): A mapping, e.g., a TOML document or a dictionary.
@@ -64,6 +70,7 @@ def get_mapping(
 
     Returns:
         MutableMapping[str, Any]: The mapping at the end of the key path
+
     """
     table = root
     for i, k in enumerate(key):
@@ -78,12 +85,13 @@ def get_mapping(
 
 def set_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) -> None:
     """
-    Sets the value at the specified key in the root dictionary.
+    Set the value at the specified key in the root dictionary.
 
     Args:
         root: The mutable mapping relativ to which to evaluate the key
         key: Key in already parsed form, i.e., a string per level.
         value: The value to set, will be parsed as TOML if possible or interpeted as a string otherwise.
+
     """
     mapping = get_mapping(root, key[:-1])
     if isinstance(mapping, MutableMapping):
@@ -96,7 +104,7 @@ def set_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) ->
 
 def add_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) -> None:
     """
-    Adds a value to the list at the specified key in the root dictionary.
+    Add a value to the list at the specified key in the root dictionary.
 
     If the key does not exist, it creates a new list with the value.
     If the key exists and is not a list, it converts the existing value into a list and appends the new value.
@@ -122,10 +130,7 @@ def add_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) ->
 
 
 def set_or_add(root: MutableMapping[str, Any], key: Sequence[str], value: str) -> None:
-    """
-    If the value at the specified key in the root dictionary is a list, add the value to it,
-    otherwise set the entry at the key to the value.
-    """
+    """If the value at the specified key in the root dictionary is a list, add the value to it, otherwise set the entry at the key to the value."""
     mapping = get_mapping(root, key[:-1])
     if key[-1] in mapping and isinstance(mapping[key[-1]], list):
         mapping[key[-1]].append(make_value(value))
@@ -136,11 +141,12 @@ def set_or_add(root: MutableMapping[str, Any], key: Sequence[str], value: str) -
 
 def del_key(root: MutableMapping[str, Any], key: Sequence[str]) -> None:
     """
-    Deletes the specified key from the root dictionary.
+    Delete the specified key from the root dictionary.
 
     Args:
         root (MutableMapping[str, Any]): A mapping, e.g., a TOML document or a dictionary.
         key (Sequence[str]): The dotted key as it would be used in a TOML document.
+
     """
     mapping = get_mapping(root, key[:-1])
     if isinstance(mapping, MutableMapping) and key[-1] in mapping:
@@ -152,12 +158,21 @@ def del_key(root: MutableMapping[str, Any], key: Sequence[str]) -> None:
 
 
 def first[T](it: Iterable[T]) -> T:
+    """Return the first element of the given iterable."""
     return next(iter(it))
 
 
-def parse_key(src: str):
+def parse_key(src: str) -> list[str]:
+    """
+    Parse the given dotted TOML key to a list of component entries.
+
+    Example:
+        >>> parse_key('foo."bar.baz".quux')
+        ['foo', 'bar.baz', 'quux']
+
+    """
     structure = tomlkit.parse(f"[{src}]")
-    keys = []
+    keys: list[str] = []
     while structure:
         key = first(structure)
         value = structure[key]
