@@ -7,8 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 import tomlkit
 
+from .formats import parse_toml_value
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from .formats import ValueParser
 
 logger = logging.getLogger(__name__)
 
@@ -38,21 +42,7 @@ class IntermediateNoMappingError(NoMappingError):
     """Raised when a NoMappingError occurs while navigating to the final key."""
 
 
-def make_value(value: Any) -> Any:  # noqa: ANN401
-    """
-    Convert a value to a TOML-compatible value.
-
-    Args:
-        value (Any): The value to convert.
-
-    Returns:
-        Any: A TOML-compatible value.
-
-    """
-    try:
-        return tomlkit.value(value)
-    except ValueError:
-        return value
+make_value = parse_toml_value
 
 
 def get_mapping(
@@ -83,26 +73,39 @@ def get_mapping(
     return table
 
 
-def set_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) -> None:
+def set_value(
+    root: MutableMapping[str, Any],
+    key: Sequence[str],
+    value: str,
+    *,
+    parse: ValueParser = parse_toml_value,
+) -> None:
     """
     Set the value at the specified key in the root dictionary.
 
     Args:
         root: The mutable mapping relativ to which to evaluate the key
         key: Key in already parsed form, i.e., a string per level.
-        value: The value to set, will be parsed as TOML if possible or interpeted as a string otherwise.
+        value: The value to set, parsed with `parse` (TOML by default) or interpreted as a string otherwise.
+        parse: Converts the value text to the value to store.
 
     """
     mapping = get_mapping(root, key[:-1])
     if isinstance(mapping, MutableMapping):
-        v = make_value(value)
+        v = parse(value)
         mapping[key[-1]] = v
         logger.info("Set %s = %s", format_key(key), v)
     else:
         raise NoMappingError(key[:-1], mapping)
 
 
-def add_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) -> None:
+def add_value(
+    root: MutableMapping[str, Any],
+    key: Sequence[str],
+    value: str,
+    *,
+    parse: ValueParser = parse_toml_value,
+) -> None:
     """
     Add a value to the list at the specified key in the root dictionary.
 
@@ -110,7 +113,7 @@ def add_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) ->
     If the key exists and is not a list, it converts the existing value into a list and appends the new value.
     """
     mapping = get_mapping(root, key[:-1])
-    new_value = make_value(value)
+    new_value = parse(value)
     if key[-1] in mapping:
         current_value = mapping[key[-1]]
         if isinstance(current_value, list):
@@ -129,14 +132,21 @@ def add_value(root: MutableMapping[str, Any], key: Sequence[str], value: str) ->
         logger.info("Created new list at %s with value %s", format_key(key), new_value)
 
 
-def set_or_add(root: MutableMapping[str, Any], key: Sequence[str], value: str) -> None:
+def set_or_add(
+    root: MutableMapping[str, Any],
+    key: Sequence[str],
+    value: str,
+    *,
+    parse: ValueParser = parse_toml_value,
+) -> None:
     """If the value at the specified key in the root dictionary is a list, add the value to it, otherwise set the entry at the key to the value."""
     mapping = get_mapping(root, key[:-1])
     if key[-1] in mapping and isinstance(mapping[key[-1]], list):
-        mapping[key[-1]].append(make_value(value))
-        logger.info("Appended %s to %s", make_value(value), format_key(key))
+        new_value = parse(value)
+        mapping[key[-1]].append(new_value)
+        logger.info("Appended %s to %s", new_value, format_key(key))
     else:
-        set_value(mapping, [key[-1]], value)
+        set_value(mapping, [key[-1]], value, parse=parse)
 
 
 def del_key(root: MutableMapping[str, Any], key: Sequence[str]) -> None:

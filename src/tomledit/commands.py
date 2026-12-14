@@ -5,10 +5,13 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from .formats import parse_toml_value
 from .navigate import add_value, del_key, parse_key, set_or_add, set_value
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, MutableMapping
+
+    from .formats import ValueParser
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +26,11 @@ modes = mode_error.keys()
 
 
 def apply_commands(  # noqa: PLR0912
-    root: MutableMapping[str, Any], args: Iterable[str], mode: str = "@"
+    root: MutableMapping[str, Any],
+    args: Iterable[str],
+    mode: str = "@",
+    *,
+    parse: ValueParser = parse_toml_value,
 ) -> None:
     """
     Apply a series of modifications to a TOML document or a dictionary-like object.
@@ -32,6 +39,7 @@ def apply_commands(  # noqa: PLR0912
         root: The root dictionary to modify. Keys are evaluated with respect to this root.
         args: Sequence of modification arguments. Each argument can be a mode switch, a key, or a value, depending on mode and position.
         mode: The mode to start with. Defaults to "@".
+        parse: Converts value arguments to the values to store. Defaults to TOML parsing.
 
     """
     commands = list(args)
@@ -51,7 +59,7 @@ def apply_commands(  # noqa: PLR0912
             while commands and (next_value := commands.pop(0)) not in modes:
                 values.append(next_value)
             for value in values:
-                add_value(root, key, value)
+                add_value(root, key, value, parse=parse)
             if next_value in modes:
                 commands.insert(0, next_value)
         elif commands:
@@ -67,11 +75,11 @@ def apply_commands(  # noqa: PLR0912
         try:
             match mode:
                 case "@":
-                    set_or_add(root, key, value)
+                    set_or_add(root, key, value, parse=parse)
                 case "=":
-                    set_value(root, key, value)
+                    set_value(root, key, value, parse=parse)
                 case "+":
-                    add_value(root, key, value)
+                    add_value(root, key, value, parse=parse)
                 case "-":
                     del_key(root, key)
         except TypeError as e:

@@ -5,7 +5,12 @@ description = "CLI TOML Manipulator"
 readme = "README.md"
 authors = [{ name = "Thorsten Vitt", email = "thorsten.vitt@uni-wuerzburg.de" }]
 requires-python = ">=3.13"
-dependencies = ["cyclopts>=3.16.2", "rich>=14.0.0", "tomlkit>=0.13.2"]
+dependencies = [
+    "cyclopts>=3.16.2",
+    "rich>=14.0.0",
+    "ruamel-yaml>=0.19.1",
+    "tomlkit>=0.13.2",
+]
 
 [project.scripts]
 te = "tomledit:app"
