@@ -150,6 +150,89 @@ class YamlCodec:
         return parse_yaml_value(text)
 
 
+def _is_metadata(body: str) -> bool:
+    try:
+        return isinstance(YAML().load(body), MutableMapping | None)
+    except YAMLError:
+        return False
+
+
+def split_front_matter(text: str) -> tuple[str, str, str] | None:
+    """
+    Split a Markdown document at its first YAML metadata block, following Pandoc's rules.
+
+    A block starts with a `---` line at the top of the document or after a blank line that is
+    not followed by a blank line, and ends with a `---` or `...` line. Its content must be a
+    YAML mapping.
+
+    Returns:
+        The text up to and including the opening delimiter, the YAML content, and the rest of the
+        document starting with the closing delimiter; or None if there is no metadata block.
+
+    """
+    lines = text.splitlines(keepends=True)
+    for start, line in enumerate(lines):
+        if (
+            line.rstrip() != "---"
+            or (start > 0 and lines[start - 1].strip())
+            or start + 1 >= len(lines)
+            or not lines[start + 1].strip()
+        ):
+            continue
+        end = next(
+            (
+                i
+                for i in range(start + 1, len(lines))
+                if lines[i].rstrip() in {"---", "..."}
+            ),
+            None,
+        )
+        if end is None:
+            return None
+        body = "".join(lines[start + 1 : end])
+        if _is_metadata(body):
+            return "".join(lines[: start + 1]), body, "".join(lines[end:])
+    return None
+
+
+def _newline_of(text: str) -> str:
+    return "\r\n" if "\r\n" in text else "\n"
+
+
+class MarkdownCodec:
+    """The first YAML metadata block of a Markdown document; all other text is kept verbatim."""
+
+    def __init__(self) -> None:  # noqa: D107
+        self.yaml = YamlCodec()
+        self.text = ""
+        self.parts: tuple[str, str, str] | None = None
+        self.newline = "\n"
+
+    def loads(self, text: str) -> MutableMapping[str, Any]:  # noqa: D102
+        self.text = text
+        self.parts = split_front_matter(text)
+        if self.parts is None:
+            self.newline = _newline_of(text)
+            return self.yaml.loads("")
+        prefix, body, _ = self.parts
+        self.newline = _newline_of(prefix)
+        return self.yaml.loads(body.replace("\r\n", "\n"))
+
+    def dumps(self, doc: MutableMapping[str, Any]) -> str:  # noqa: D102
+        body = self.yaml.dumps(doc) if doc else ""
+        body = body.replace("\n", self.newline)
+        if self.parts is not None:
+            prefix, _, suffix = self.parts
+            return prefix + body + suffix
+        if not doc:
+            return self.text
+        delimiter = "---" + self.newline
+        return delimiter + body + delimiter + self.newline + self.text
+
+    def parse_value(self, text: str) -> Any:  # noqa: ANN401, D102
+        return parse_yaml_value(text)
+
+
 class NotAMappingDocumentError(TypeError):
     """Raised when a YAML document's top level is not a mapping."""
 

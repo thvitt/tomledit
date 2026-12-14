@@ -1,7 +1,13 @@
 import pytest
 
 from tomledit.commands import apply_commands
-from tomledit.formats import TomlCodec, YamlCodec, parse_yaml_value
+from tomledit.formats import (
+    MarkdownCodec,
+    TomlCodec,
+    YamlCodec,
+    parse_yaml_value,
+    split_front_matter,
+)
 
 
 @pytest.mark.parametrize(
@@ -83,3 +89,72 @@ def test_yaml_sequence_of_mappings():
     assert codec.dumps(doc) == (
         "author:\n  - name: A\n    affiliations:\n      - X\n      - Y\n  - {name: B}\n"
     )
+
+
+def edit_markdown(text: str, **values: str) -> str:
+    codec = MarkdownCodec()
+    doc = codec.loads(text)
+    for key, value in values.items():
+        doc[key] = codec.parse_value(value)
+    return codec.dumps(doc)
+
+
+QMD = """\
+---
+title: "Paper"  # keep me
+toc: true
+...
+
+# Heading
+
+Some *text*   with trailing spaces<SP>
+
+---
+
+More text after a rule.
+
+---
+not: metadata
+---
+""".replace("<SP>", "   ")
+
+
+def test_markdown_edits_only_first_block():
+    assert edit_markdown(QMD, toc="false") == QMD.replace("toc: true", "toc: false")
+
+
+def test_markdown_rule_is_not_a_block():
+    text = "intro\n\n---\n\ntext\n"
+    assert split_front_matter(text) is None
+
+
+def test_markdown_skips_block_without_mapping():
+    text = "para\n\n---\nJust text\n---\n"
+    assert split_front_matter(text) is None
+
+
+def test_markdown_finds_block_after_paragraph():
+    text = "intro\n\n---\na: 1\n---\nrest\n"
+    assert split_front_matter(text) == ("intro\n\n---\n", "a: 1\n", "---\nrest\n")
+    assert edit_markdown(text, a="2") == "intro\n\n---\na: 2\n---\nrest\n"
+
+
+def test_markdown_keeps_crlf():
+    text = "---\r\na: 1\r\nb:\r\n  - x\r\n---\r\n\r\nBody\r\n"
+    assert edit_markdown(text, a="2", c="3") == (
+        "---\r\na: 2\r\nb:\r\n  - x\r\nc: 3\r\n---\r\n\r\nBody\r\n"
+    )
+
+
+def test_markdown_without_block_gets_one_prepended():
+    text = "# Title\n\nBody\n"
+    assert edit_markdown(text, title="x") == "---\ntitle: x\n---\n\n# Title\n\nBody\n"
+
+
+def test_markdown_without_block_and_changes_is_unchanged():
+    text = "# Title\n\n---\n\nBody\n"
+    assert edit_markdown(text) == text
+
+
+def test_markdown_empty_file():
+    assert edit_markdown("", title="x") == "---\ntitle: x\n---\n\n"
