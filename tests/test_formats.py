@@ -158,3 +158,21 @@ def test_markdown_without_block_and_changes_is_unchanged():
 
 def test_markdown_empty_file():
     assert edit_markdown("", title="x") == "---\ntitle: x\n---\n\n"
+
+
+def test_yaml_keeps_document_start_marker():
+    codec = YamlCodec()
+    doc = codec.loads("# header\n---\na: 1\n")
+    doc["b"] = 2
+    assert codec.dumps(doc) == "# header\n---\na: 1\nb: 2\n"
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ({}, "---\n# draft: true\n---\nBody\n"),
+        ({"a": "1"}, "---\n# draft: true\na: 1\n---\nBody\n"),
+    ],
+)
+def test_markdown_keeps_comment_only_block(values, expected):
+    assert edit_markdown("---\n# draft: true\n---\nBody\n", **values) == expected

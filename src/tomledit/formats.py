@@ -90,6 +90,17 @@ def detect_indent(text: str) -> tuple[int, int, int]:
     return mapping, offset + DASH_WIDTH, offset
 
 
+def _split_document_marker(text: str) -> tuple[str, str]:
+    """Split off leading comments and a `---` document start marker, if present."""
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.strip() and not line.lstrip().startswith("#"):
+            if line.rstrip() == "---":
+                return "".join(lines[: i + 1]), "".join(lines[i + 1 :])
+            break
+    return "", text
+
+
 class Codec(Protocol):
     """Converts between a file's text and an editable mapping."""
 
@@ -126,6 +137,8 @@ class YamlCodec:
         self.yaml = YAML()
         self.yaml.preserve_quotes = True
         self.yaml.width = 4096
+        self.header = ""
+        self.comments_only = ""
         self._set_indent("")
 
     def _set_indent(self, text: str) -> None:
@@ -133,8 +146,10 @@ class YamlCodec:
         self.yaml.indent(mapping=mapping, sequence=sequence, offset=offset)
 
     def loads(self, text: str) -> MutableMapping[str, Any]:  # noqa: D102
-        self._set_indent(text)
-        doc = self.yaml.load(text)
+        self.header, body = _split_document_marker(text)
+        self._set_indent(body)
+        doc = self.yaml.load(body)
+        self.comments_only = body if doc is None else ""
         if doc is None:
             return CommentedMap()
         if not isinstance(doc, MutableMapping):
@@ -143,8 +158,9 @@ class YamlCodec:
 
     def dumps(self, doc: MutableMapping[str, Any]) -> str:  # noqa: D102
         out = io.StringIO()
-        self.yaml.dump(doc, out)
-        return out.getvalue()
+        if doc:
+            self.yaml.dump(doc, out)
+        return self.header + self.comments_only + out.getvalue()
 
     def parse_value(self, text: str) -> Any:  # noqa: ANN401, D102
         return parse_yaml_value(text)
@@ -219,8 +235,7 @@ class MarkdownCodec:
         return self.yaml.loads(body.replace("\r\n", "\n"))
 
     def dumps(self, doc: MutableMapping[str, Any]) -> str:  # noqa: D102
-        body = self.yaml.dumps(doc) if doc else ""
-        body = body.replace("\n", self.newline)
+        body = self.yaml.dumps(doc).replace("\n", self.newline)
         if self.parts is not None:
             prefix, _, suffix = self.parts
             return prefix + body + suffix
