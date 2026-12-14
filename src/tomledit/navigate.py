@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import tomlkit
 
-from .formats import parse_toml_value
+from .formats import TomlCodec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -40,9 +40,6 @@ class NoMappingError(TypeError):
 
 class IntermediateNoMappingError(NoMappingError):
     """Raised when a NoMappingError occurs while navigating to the final key."""
-
-
-make_value = parse_toml_value
 
 
 def get_mapping(
@@ -78,7 +75,7 @@ def set_value(
     key: Sequence[str],
     value: str,
     *,
-    parse: ValueParser = parse_toml_value,
+    parse: ValueParser = TomlCodec.parse_value,
 ) -> None:
     """
     Set the value at the specified key in the root dictionary.
@@ -104,7 +101,7 @@ def add_value(
     key: Sequence[str],
     value: str,
     *,
-    parse: ValueParser = parse_toml_value,
+    parse: ValueParser = TomlCodec.parse_value,
 ) -> None:
     """
     Add a value to the list at the specified key in the root dictionary.
@@ -137,7 +134,7 @@ def set_or_add(
     key: Sequence[str],
     value: str,
     *,
-    parse: ValueParser = parse_toml_value,
+    parse: ValueParser = TomlCodec.parse_value,
 ) -> None:
     """If the value at the specified key in the root dictionary is a list, add the value to it, otherwise set the entry at the key to the value."""
     mapping = get_mapping(root, key[:-1])

@@ -1,13 +1,7 @@
 import pytest
 
 from tomledit.commands import apply_commands
-from tomledit.formats import (
-    MarkdownCodec,
-    TomlCodec,
-    YamlCodec,
-    parse_yaml_value,
-    split_front_matter,
-)
+from tomledit.formats import MarkdownCodec, TomlCodec, YamlCodec
 
 
 @pytest.mark.parametrize(
@@ -28,13 +22,13 @@ from tomledit.formats import (
         ("foo: [", "foo: ["),
     ],
 )
-def test_parse_yaml_value(text, expected):
-    assert parse_yaml_value(text) == expected
+def test_yaml_parse_value(text, expected):
+    assert YamlCodec.parse_value(text) == expected
 
 
 def test_apply_commands_with_yaml_parser():
     root = {}
-    apply_commands(root, ["a", "1.5", "b", "x: y"], parse=parse_yaml_value)
+    apply_commands(root, ["a", "1.5", "b", "x: y"], parse=YamlCodec.parse_value)
     assert root == {"a": 1.5, "b": "x: y"}
 
 
@@ -125,17 +119,21 @@ def test_markdown_edits_only_first_block():
 
 def test_markdown_rule_is_not_a_block():
     text = "intro\n\n---\n\ntext\n"
-    assert split_front_matter(text) is None
+    assert MarkdownCodec.split_front_matter(text) is None
 
 
 def test_markdown_skips_block_without_mapping():
     text = "para\n\n---\nJust text\n---\n"
-    assert split_front_matter(text) is None
+    assert MarkdownCodec.split_front_matter(text) is None
 
 
 def test_markdown_finds_block_after_paragraph():
     text = "intro\n\n---\na: 1\n---\nrest\n"
-    assert split_front_matter(text) == ("intro\n\n---\n", "a: 1\n", "---\nrest\n")
+    assert MarkdownCodec.split_front_matter(text) == (
+        "intro\n\n---\n",
+        "a: 1\n",
+        "---\nrest\n",
+    )
     assert edit_markdown(text, a="2") == "intro\n\n---\na: 2\n---\nrest\n"
 
 
@@ -176,3 +174,11 @@ def test_yaml_keeps_document_start_marker():
 )
 def test_markdown_keeps_comment_only_block(values, expected):
     assert edit_markdown("---\n# draft: true\n---\nBody\n", **values) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("1", 1), ("{a = 1}", {"a": 1}), ("not toml", "not toml")],
+)
+def test_toml_parse_value(text, expected):
+    assert TomlCodec.parse_value(text) == expected

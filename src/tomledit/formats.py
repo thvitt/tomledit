@@ -7,7 +7,7 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import MutableMapping
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, ClassVar, override
 
 import tomlkit
 from ruamel.yaml import YAML, YAMLError
@@ -17,89 +17,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     type ValueParser = Callable[[str], Any]
-
-YAML_NULLS = frozenset({"null", "Null", "NULL", "~"})
-
-
-def parse_toml_value(text: str) -> Any:  # noqa: ANN401
-    """Parse text as a TOML value, falling back to the plain string."""
-    try:
-        return tomlkit.value(text)
-    except ValueError:
-        return text
-
-
-def parse_yaml_value(text: str) -> Any:  # noqa: ANN401
-    """
-    Parse text as a YAML scalar or flow collection, falling back to the plain string.
-
-    Block collections (like `key: value` or `- item`) are not accepted, so text
-    containing a colon or starting with a dash stays a string.
-    """
-    try:
-        value = YAML().load(text)
-    except YAMLError:
-        return text
-    if value is None:
-        return None if text.strip() in YAML_NULLS else text
-    if isinstance(value, dict | list) and not text.lstrip().startswith(("[", "{")):
-        return text
-    return value
-
-
-DEFAULT_MAPPING_INDENT = 2
-DEFAULT_SEQUENCE_OFFSET = 2
-DASH_WIDTH = 2
-
-_OPENS_BLOCK = re.compile(r":\s*(#.*)?$")
-_SEQUENCE_ITEM = re.compile(r"^\s*-(\s|$)")
-_LEADING_SPACE_AND_DASHES = re.compile(r"(?:\s*-(?:\s+|$))*\s*")
-
-
-def _content_column(line: str) -> int:
-    """Return the column at which a line's content starts, skipping sequence dashes."""
-    return _LEADING_SPACE_AND_DASHES.match(line).end()
-
-
-def detect_indent(text: str) -> tuple[int, int, int]:
-    """
-    Guess the block indentation style used in the given YAML text.
-
-    Returns:
-        mapping indent, sequence indent and sequence dash offset, as expected by `YAML.indent`.
-
-    """
-    lines = [
-        line
-        for line in text.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
-    mapping_indents: list[int] = []
-    offsets: list[int] = []
-    for previous, current in pairwise(lines):
-        if not _OPENS_BLOCK.search(previous):
-            continue
-        parent = _content_column(previous)
-        if _SEQUENCE_ITEM.match(current):
-            offset = len(current) - len(current.lstrip()) - parent
-            if offset >= 0:
-                offsets.append(offset)
-        elif (indent := _content_column(current) - parent) > 0:
-            mapping_indents.append(indent)
-    mapping = min(mapping_indents, default=DEFAULT_MAPPING_INDENT)
-    offset = min(offsets, default=DEFAULT_SEQUENCE_OFFSET)
-    return mapping, offset + DASH_WIDTH, offset
-
-
-def _split_document_marker(text: str) -> tuple[str, str]:
-    """Split off leading comments and a `---` document start marker, if present."""
-    lines = text.splitlines(keepends=True)
-    for i, line in enumerate(lines):
-        if line.strip() and not line.lstrip().startswith("#"):
-            if line.rstrip() == "---":
-                return "".join(lines[: i + 1]), "".join(lines[i + 1 :])
-            break
-    return "", text
 
 
 class Codec(ABC):
@@ -113,8 +30,9 @@ class Codec(ABC):
     def dumps(self, doc: MutableMapping[str, Any]) -> str:
         """Serialize the mapping, as returned by `loads`, to text."""
 
+    @staticmethod
     @abstractmethod
-    def parse_value(self, text: str) -> Any:  # noqa: ANN401
+    def parse_value(text: str) -> Any:  # noqa: ANN401
         """Parse a value given on the command line."""
 
 
@@ -130,12 +48,25 @@ class TomlCodec(Codec):
         return tomlkit.dumps(doc)
 
     @override
-    def parse_value(self, text: str) -> Any:
-        return parse_toml_value(text)
+    @staticmethod
+    def parse_value(text: str) -> Any:
+        """Parse text as a TOML value, falling back to the plain string."""
+        try:
+            return tomlkit.value(text)
+        except ValueError:
+            return text
 
 
 class YamlCodec(Codec):
     """YAML documents via ruamel.yaml, keeping comments, quotes and indentation style."""
+
+    NULLS: ClassVar = frozenset({"null", "Null", "NULL", "~"})
+    DEFAULT_MAPPING_INDENT: ClassVar = 2
+    DEFAULT_SEQUENCE_OFFSET: ClassVar = 2
+    DASH_WIDTH: ClassVar = 2
+    OPENS_BLOCK: ClassVar = re.compile(r":\s*(#.*)?$")
+    SEQUENCE_ITEM: ClassVar = re.compile(r"^\s*-(\s|$)")
+    LEADING_SPACE_AND_DASHES: ClassVar = re.compile(r"(?:\s*-(?:\s+|$))*\s*")
 
     def __init__(self) -> None:  # noqa: D107
         self.yaml = YAML()
@@ -145,13 +76,9 @@ class YamlCodec(Codec):
         self.comments_only = ""
         self._set_indent("")
 
-    def _set_indent(self, text: str) -> None:
-        mapping, sequence, offset = detect_indent(text)
-        self.yaml.indent(mapping=mapping, sequence=sequence, offset=offset)
-
     @override
     def loads(self, text: str) -> MutableMapping[str, Any]:
-        self.header, body = _split_document_marker(text)
+        self.header, body = self.split_document_marker(text)
         self._set_indent(body)
         doc = self.yaml.load(body)
         self.comments_only = body if doc is None else ""
@@ -169,57 +96,74 @@ class YamlCodec(Codec):
         return self.header + self.comments_only + out.getvalue()
 
     @override
-    def parse_value(self, text: str) -> Any:
-        return parse_yaml_value(text)
+    @staticmethod
+    def parse_value(text: str) -> Any:
+        """
+        Parse text as a YAML scalar or flow collection, falling back to the plain string.
 
+        Block collections (like `key: value` or `- item`) are not accepted, so text
+        containing a colon or starting with a dash stays a string.
+        """
+        try:
+            value = YAML().load(text)
+        except YAMLError:
+            return text
+        if value is None:
+            return None if text.strip() in YamlCodec.NULLS else text
+        if isinstance(value, dict | list) and not text.lstrip().startswith(("[", "{")):
+            return text
+        return value
 
-def _is_metadata(body: str) -> bool:
-    try:
-        return isinstance(YAML().load(body), MutableMapping | None)
-    except YAMLError:
-        return False
+    def _set_indent(self, text: str) -> None:
+        mapping, sequence, offset = self.detect_indent(text)
+        self.yaml.indent(mapping=mapping, sequence=sequence, offset=offset)
 
+    @classmethod
+    def detect_indent(cls, text: str) -> tuple[int, int, int]:
+        """
+        Guess the block indentation style used in the given YAML text.
 
-def split_front_matter(text: str) -> tuple[str, str, str] | None:
-    """
-    Split a Markdown document at its first YAML metadata block, following Pandoc's rules.
+        Returns:
+            mapping indent, sequence indent and sequence dash offset, as expected by `YAML.indent`.
 
-    A block starts with a `---` line at the top of the document or after a blank line that is
-    not followed by a blank line, and ends with a `---` or `...` line. Its content must be a
-    YAML mapping.
+        """
+        lines = [
+            line
+            for line in text.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        mapping_indents: list[int] = []
+        offsets: list[int] = []
+        for previous, current in pairwise(lines):
+            if not cls.OPENS_BLOCK.search(previous):
+                continue
+            parent = cls._content_column(previous)
+            if cls.SEQUENCE_ITEM.match(current):
+                offset = len(current) - len(current.lstrip()) - parent
+                if offset >= 0:
+                    offsets.append(offset)
+            elif (indent := cls._content_column(current) - parent) > 0:
+                mapping_indents.append(indent)
+        mapping = min(mapping_indents, default=cls.DEFAULT_MAPPING_INDENT)
+        offset = min(offsets, default=cls.DEFAULT_SEQUENCE_OFFSET)
+        return mapping, offset + cls.DASH_WIDTH, offset
 
-    Returns:
-        The text up to and including the opening delimiter, the YAML content, and the rest of the
-        document starting with the closing delimiter; or None if there is no metadata block.
+    @classmethod
+    def _content_column(cls, line: str) -> int:
+        """Return the column at which a line's content starts, skipping sequence dashes."""
+        content = cls.LEADING_SPACE_AND_DASHES.sub("", line, count=1)
+        return len(line) - len(content)
 
-    """
-    lines = text.splitlines(keepends=True)
-    for start, line in enumerate(lines):
-        if (
-            line.rstrip() != "---"
-            or (start > 0 and lines[start - 1].strip())
-            or start + 1 >= len(lines)
-            or not lines[start + 1].strip()
-        ):
-            continue
-        end = next(
-            (
-                i
-                for i in range(start + 1, len(lines))
-                if lines[i].rstrip() in {"---", "..."}
-            ),
-            None,
-        )
-        if end is None:
-            return None
-        body = "".join(lines[start + 1 : end])
-        if _is_metadata(body):
-            return "".join(lines[: start + 1]), body, "".join(lines[end:])
-    return None
-
-
-def _newline_of(text: str) -> str:
-    return "\r\n" if "\r\n" in text else "\n"
+    @staticmethod
+    def split_document_marker(text: str) -> tuple[str, str]:
+        """Split off leading comments and a `---` document start marker, if present."""
+        lines = text.splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if line.strip() and not line.lstrip().startswith("#"):
+                if line.rstrip() == "---":
+                    return "".join(lines[: i + 1]), "".join(lines[i + 1 :])
+                break
+        return "", text
 
 
 class MarkdownCodec(YamlCodec):
@@ -234,12 +178,12 @@ class MarkdownCodec(YamlCodec):
     @override
     def loads(self, text: str) -> MutableMapping[str, Any]:
         self.text = text
-        self.parts = split_front_matter(text)
+        self.parts = self.split_front_matter(text)
         if self.parts is None:
-            self.newline = _newline_of(text)
+            self.newline = self._newline_of(text)
             return super().loads("")
         prefix, body, _ = self.parts
-        self.newline = _newline_of(prefix)
+        self.newline = self._newline_of(prefix)
         return super().loads(body.replace("\r\n", "\n"))
 
     @override
@@ -252,6 +196,56 @@ class MarkdownCodec(YamlCodec):
             return self.text
         delimiter = "---" + self.newline
         return delimiter + body + delimiter + self.newline + self.text
+
+    @classmethod
+    def split_front_matter(cls, text: str) -> tuple[str, str, str] | None:
+        """
+        Split a Markdown document at its first YAML metadata block, following Pandoc's rules.
+
+        A block starts with a `---` line at the top of the document or after a blank line that
+        is not followed by a blank line, and ends with a `---` or `...` line. Its content must be
+        a YAML mapping.
+
+        Returns:
+            The text up to and including the opening delimiter, the YAML content, and the rest of
+            the document starting with the closing delimiter; or None if there is no metadata
+            block.
+
+        """
+        lines = text.splitlines(keepends=True)
+        for start, line in enumerate(lines):
+            if (
+                line.rstrip() != "---"
+                or (start > 0 and lines[start - 1].strip())
+                or start + 1 >= len(lines)
+                or not lines[start + 1].strip()
+            ):
+                continue
+            end = next(
+                (
+                    i
+                    for i in range(start + 1, len(lines))
+                    if lines[i].rstrip() in {"---", "..."}
+                ),
+                None,
+            )
+            if end is None:
+                return None
+            body = "".join(lines[start + 1 : end])
+            if cls._is_metadata(body):
+                return "".join(lines[: start + 1]), body, "".join(lines[end:])
+        return None
+
+    @staticmethod
+    def _is_metadata(body: str) -> bool:
+        try:
+            return isinstance(YAML().load(body), MutableMapping | None)
+        except YAMLError:
+            return False
+
+    @staticmethod
+    def _newline_of(text: str) -> str:
+        return "\r\n" if "\r\n" in text else "\n"
 
 
 class NotAMappingDocumentError(TypeError):

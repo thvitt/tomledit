@@ -7,7 +7,6 @@ from tomledit.navigate import (
     del_key,
     format_key,
     get_mapping,
-    make_value,
     parse_key,
     set_or_add,
     set_value,
@@ -124,12 +123,6 @@ def test_parse_key(src, expected):
 def test_format_key_roundtrips(key, expected):
     assert format_key(key) == expected
     assert parse_key(expected) == key
-
-
-def test_make_value_parses_toml_or_falls_back_to_string():
-    assert make_value("1") == 1
-    assert make_value("{a = 1}") == {"a": 1}
-    assert make_value("not toml") == "not toml"
 
 
 def test_set_or_add_appends_to_list():

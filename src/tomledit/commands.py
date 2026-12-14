@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from .formats import parse_toml_value
+from .formats import TomlCodec
 from .navigate import add_value, del_key, parse_key, set_or_add, set_value
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ def apply_commands(  # noqa: PLR0912
     args: Iterable[str],
     mode: str = "@",
     *,
-    parse: ValueParser = parse_toml_value,
+    parse: ValueParser = TomlCodec.parse_value,
 ) -> None:
     """
     Apply a series of modifications to a TOML document or a dictionary-like object.
