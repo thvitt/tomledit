@@ -98,3 +98,56 @@ explicit_string = "1.0"
 ```
 
 Please note that in the last case (`explicit_string`) we needed _two_ pairs of quotes: The outer single quotes are needed for the shell, only the inner double quotes arrive at te (and the TOML parser).
+
+## YAML and Markdown front matter
+
+te also edits YAML files and the YAML metadata block of Markdown documents, e.g. Quarto, Pandoc or R Markdown files. The format is guessed from the file extension:
+
+| extension                            | format                                |
+|--------------------------------------|---------------------------------------|
+| `.yaml`, `.yml`                      | YAML                                  |
+| `.md`, `.markdown`, `.qmd`, `.Rmd`   | Markdown: the first YAML block is edited |
+| anything else                        | TOML                                  |
+
+Use `-t` (or `--format`) with `toml`, `yaml` or `markdown` to override the guess.
+
+paper.qmd before:
+
+```markdown
+---
+title: "My Paper"  # working title
+format:
+  html:
+    toc: true
+---
+
+Some text.
+```
+
+Command:
+
+```bash
+te -f paper.qmd format.html.toc false fig-width 6.5 + bibliography refs.bib
+```
+
+paper.qmd after:
+
+```markdown
+---
+title: "My Paper"  # working title
+format:
+  html:
+    toc: false
+fig-width: 6.5
+bibliography:
+  - refs.bib
+---
+
+Some text.
+```
+
+Only the first YAML block is touched: a block starts with a `---` line at the top of the document or after a blank line, and ends with a `---` or `...` line (as in Pandoc). Everything outside it stays exactly as it is. If there is no such block, a new one is added at the top. Within the block, comments, quoting and indentation are kept as far as possible.
+
+For `_quarto.yml`, use `-F` to find it in a parent directory: `te -F _quarto.yml -p book title "My Book"`.
+
+In YAML, values are parsed as YAML scalars or flow collections: `6.5` is a number, `true` a boolean, `[a, b]` a list and `{x: 1}` a mapping. Anything else, including text with a colon like `Part 1: Basics`, is a string. As in TOML, a version number like `1.10` would become the number 1.1, so quote it: `te -f _quarto.yml version '"1.10"'`.

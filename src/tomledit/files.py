@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
-import tomlkit
+from .formats import MarkdownCodec, TomlCodec, YamlCodec
 
 if TYPE_CHECKING:
+    from collections.abc import MutableMapping
     from types import TracebackType
+
+    from .formats import Codec
 
 logger = logging.getLogger(__name__)
 
@@ -30,43 +33,78 @@ def find_in_parents(name: str) -> Path:
         return Path(name)
 
 
-class edit_toml:  # noqa: N801
-    """
-    Context manager to edit the given TOML file.
+type Format = Literal["toml", "yaml", "markdown"]
 
-    The context manager returns a `tomlkit.TOMLDocument` (that can be used like a dictionary).
-    Upon leaving the `with` block, the document is written back to the given file.
+FORMAT_BY_SUFFIX: dict[str, Format] = {
+    ".toml": "toml",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".md": "markdown",
+    ".markdown": "markdown",
+    ".qmd": "markdown",
+    ".rmd": "markdown",
+}
+
+CODECS: dict[Format, type[Codec]] = {
+    "toml": TomlCodec,
+    "yaml": YamlCodec,
+    "markdown": MarkdownCodec,
+}
+
+
+def detect_format(path: Path) -> Format:
+    """Guess the file format from the file name's extension, defaulting to TOML."""
+    return FORMAT_BY_SUFFIX.get(path.suffix.lower(), "toml")
+
+
+def codec_for(fmt: Format) -> Codec:
+    """Return a fresh codec for the given format."""
+    return CODECS[fmt]()
+
+
+class edit_document:  # noqa: N801
+    """
+    Context manager to edit the given TOML, YAML or Markdown file.
+
+    The context manager returns a mapping that represents the document (or, for Markdown, its
+    first YAML metadata block). Upon leaving the `with` block, the document is written back to the
+    given file.
 
     Example:
-        with edit_toml("example.toml") as doc:
+        with edit_document("example.toml") as doc:
             doc["foo"] = "bar"
 
     """
 
-    def __init__(self, filename: str | Path | None, backup: bool = False) -> None:
+    def __init__(
+        self,
+        filename: str | Path | None,
+        *,
+        format: Format | None = None,  # noqa: A002
+        backup: bool = False,
+    ) -> None:
         """
-        Edit the given toml file.
+        Edit the given file.
 
         Args:
-            filename: The file to edit
+            filename: The file to edit, by default the nearest pyproject.toml
+            format: The file format, by default guessed from the file name
             backup: If true, create a backup file on writing (named filename + '~')
 
         """
         self.backup = backup
-        if filename is None:
-            file = find_in_parents("pyproject.toml")
-        elif not isinstance(filename, Path):
-            file = Path(filename)
-        else:
-            file = Path(filename)
-        self.file = file
-        if self.file.exists():
-            with self.file.open("rb") as f:
-                self.doc = tomlkit.load(f)
-        else:
-            self.doc = tomlkit.TOMLDocument()
+        self.file = (
+            find_in_parents("pyproject.toml") if filename is None else Path(filename)
+        )
+        self.codec = codec_for(format or detect_format(self.file))
+        text = (
+            self.file.read_text(encoding="utf-8", newline="")
+            if self.file.exists()
+            else ""
+        )
+        self.doc = self.codec.loads(text)
 
-    def __enter__(self) -> tomlkit.TOMLDocument:
+    def __enter__(self) -> MutableMapping[str, Any]:
         return self.doc
 
     def __exit__(
@@ -78,9 +116,12 @@ class edit_toml:  # noqa: N801
     ) -> None:
         if self.backup and self.file.exists():
             backup_file = self.file.with_suffix(self.file.suffix + "~")
-            if backup_file.exists():
-                backup_file.unlink()
+            backup_file.unlink(missing_ok=True)
             self.file.rename(backup_file)
             logger.info("Backup created at %s", backup_file)
-        with self.file.open("w", encoding="utf-8") as f:
-            tomlkit.dump(self.doc, f)
+        self.file.write_text(self.codec.dumps(self.doc), encoding="utf-8", newline="")
+
+
+def edit_toml(filename: str | Path | None, backup: bool = False) -> edit_document:
+    """Edit the given file as TOML, see `edit_document`."""
+    return edit_document(filename, format="toml", backup=backup)

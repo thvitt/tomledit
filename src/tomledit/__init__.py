@@ -9,7 +9,13 @@ from cyclopts import App, Parameter
 from rich.logging import RichHandler
 
 from .commands import apply_commands
-from .files import edit_toml, find_in_parents
+from .files import (  # noqa: TC001
+    CODECS,
+    Format,
+    detect_format,
+    edit_document,
+    find_in_parents,
+)
 from .navigate import (
     get_mapping,
     parse_key,
@@ -27,11 +33,12 @@ def main(
     file: Annotated[Path | None, Parameter(["-f", "--file"])] = None,
     find: Annotated[str, Parameter(["-F", "--find"])] = "pyproject.toml",
     prefix: Annotated[str | None, Parameter(["-p", "--prefix"])] = None,
+    format: Annotated[Format | None, Parameter(["-t", "--format"])] = None,  # noqa: A002
     backup: Annotated[bool, Parameter(["-b", "--backup"])] = False,
     verbose: Annotated[bool, Parameter(["-v", "--verbose"])] = False,
 ) -> None:
     """
-    Edit a TOML file, by default `pyproject.toml`.
+    Edit a TOML or YAML file, or the YAML front matter of a Markdown file, by default `pyproject.toml`.
 
     The given arguments are interpreted as a series of key-value pairs or mode switches. The keys
     are expected to be in the same format as expected in the [] in a TOML file, e.g.,
@@ -54,8 +61,9 @@ def main(
         args: mode switches, keys and values as outlined above.
         file: if present, the file on which to work.
         find: if _file_ is not given, find a file with this name in the current directory or its parents.
+        format: toml, yaml or markdown (edits the first YAML block). By default, guessed from the file extension: .yaml/.yml are YAML, .md/.markdown/.qmd/.Rmd are Markdown, everything else TOML.
         prefix: if present (e.g., tool.uv), all keys are below this prefix.
-        backup: if true, create a backup of the TOML file before writing changes.
+        backup: if true, create a backup of the file before writing changes.
         verbose: report on the operations performed
 
     """
@@ -68,7 +76,10 @@ def main(
     if file is None:
         file = find_in_parents(find)
 
-    with edit_toml(file, backup=backup) as doc:
+    if format is None:
+        format = detect_format(file)  # noqa: A001
+
+    with edit_document(file, format=format, backup=backup) as doc:
         if prefix is not None:
             prefix_ = parse_key(prefix)
             root = get_mapping(doc, prefix_)
@@ -77,4 +88,4 @@ def main(
             root = doc
             logger.info("Editing %s", file)
 
-        apply_commands(root, args, mode="@")
+        apply_commands(root, args, mode="@", parse=CODECS[format].parse_value)
