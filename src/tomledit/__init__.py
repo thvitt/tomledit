@@ -9,7 +9,13 @@ from cyclopts import App, Parameter
 from rich.logging import RichHandler
 
 from .commands import apply_commands
-from .files import Format, edit_document, find_in_parents  # noqa: TC001
+from .files import (  # noqa: TC001
+    CODECS,
+    Format,
+    detect_format,
+    edit_document,
+    find_in_parents,
+)
 from .navigate import (
     get_mapping,
     parse_key,
@@ -70,8 +76,10 @@ def main(
     if file is None:
         file = find_in_parents(find)
 
-    editor = edit_document(file, format=format, backup=backup)
-    with editor as doc:
+    if format is None:
+        format = detect_format(file)  # noqa: A001
+
+    with edit_document(file, format=format, backup=backup) as doc:
         if prefix is not None:
             prefix_ = parse_key(prefix)
             root = get_mapping(doc, prefix_)
@@ -80,4 +88,4 @@ def main(
             root = doc
             logger.info("Editing %s", file)
 
-        apply_commands(root, args, mode="@", parse=editor.codec.parse_value)
+        apply_commands(root, args, mode="@", parse=CODECS[format].parse_value)
