@@ -2,8 +2,14 @@ import pytest
 
 from tomledit.navigate import (
     IntermediateNoMappingError,
+    NoMappingError,
     add_value,
+    del_key,
+    format_key,
     get_mapping,
+    make_value,
+    parse_key,
+    set_or_add,
     set_value,
 )
 
@@ -92,3 +98,64 @@ def test_add_value_new_list():
     value = "new_value"
     add_value(root, key, value)
     assert root["a"]["b"] == [value]
+
+
+@pytest.mark.parametrize(
+    ("src", "expected"),
+    [
+        ("foo", ["foo"]),
+        ("foo.bar", ["foo", "bar"]),
+        ('foo."bar.baz".quux', ["foo", "bar.baz", "quux"]),
+        ("foo . bar", ["foo", "bar"]),
+    ],
+)
+def test_parse_key(src, expected):
+    assert parse_key(src) == expected
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [
+        (["foo", "bar-baz_1"], "foo.bar-baz_1"),
+        (["foo", "bar.baz"], 'foo."bar.baz"'),
+        (["with space"], '"with space"'),
+    ],
+)
+def test_format_key_roundtrips(key, expected):
+    assert format_key(key) == expected
+    assert parse_key(expected) == key
+
+
+def test_make_value_parses_toml_or_falls_back_to_string():
+    assert make_value("1") == 1
+    assert make_value("{a = 1}") == {"a": 1}
+    assert make_value("not toml") == "not toml"
+
+
+def test_set_or_add_appends_to_list():
+    root = {"a": {"b": [1]}}
+    set_or_add(root, ["a", "b"], "2")
+    assert root["a"]["b"] == [1, 2]
+
+
+def test_set_or_add_sets_scalar():
+    root = {"a": {"b": 1}}
+    set_or_add(root, ["a", "b"], "2")
+    assert root == {"a": {"b": 2}}
+
+
+def test_set_value_through_scalar_raises():
+    root = {"a": 1}
+    with pytest.raises(NoMappingError):
+        set_value(root, ["a", "b"], "x")
+
+
+def test_del_key():
+    root = {"a": {"b": 1, "c": 2}}
+    del_key(root, ["a", "b"])
+    assert root == {"a": {"c": 2}}
+
+
+def test_del_missing_key_raises():
+    with pytest.raises(NoMappingError):
+        del_key({"a": {}}, ["a", "b"])
